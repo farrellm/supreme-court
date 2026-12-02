@@ -1,2 +1,5 @@
 # Supreme Court Database (SCDB) downloaded datasets, codebook, and 101 lessons
 data/
+
+# Generated analysis results (figures, tables, derived data); scripts regenerate them
+output/

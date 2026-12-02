@@ -1,0 +1,53 @@
+name: CI
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+permissions:
+  contents: read
+jobs:
+  test:
+    # An analysis project runs on one Julia version: the one Manifest.toml was
+    # resolved with. Bump this together with the manifest.
+    name: Tests (Julia 1.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write # lets julia-actions/cache delete its own stale caches
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v3
+      - uses: julia-actions/julia-buildpkg@v1
+      # The SCDB data are gitignored, so the data tests skip here; Aqua, JET
+      # and the unit tests still run.
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          # Test against the committed manifest, not the newest compatible versions.
+          force_latest_compatible_version: false
+  format:
+    name: Format check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v3
+      # Same JuliaFormatter version as the local hook: the one pinned in the
+      # workspace manifest through tools/format.
+      - name: Check formatting
+        run: |
+          julia --project=tools/format -e '
+            using Pkg; Pkg.instantiate()
+            using JuliaFormatter
+            format("."; overwrite = false) || (println("Run the formatter: see CLAUDE.md"); exit(1))'

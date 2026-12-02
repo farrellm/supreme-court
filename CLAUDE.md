@@ -90,9 +90,49 @@ All categorical variables are stored as integer codes. Map them to labels from t
 - When citing the data, include the version: *Spaeth, Epstein, et al. 2026 Supreme Court Database,
   Version 2026 Release 01. http://supremecourtdatabase.org*.
 
-## Tooling
+## Project layout
 
-- The `duckdb` CLI queries the parquet files directly:
-  `duckdb -c "select term, count(*) from 'data/SCDB_2026_01_caseCentered_Citation.parquet' group by 1"`.
-- Python is managed with `uv`. No project environment exists yet; the system Python has no
-  pyarrow/pandas/polars. Add dependencies with `uv add` rather than installing into the system Python.
+The repository is a Julia package (`SupremeCourt`) so that shared code can be tested, but it is
+an analysis project, not a library meant for registration.
+
+- `src/SupremeCourt.jl`: shared code. `connect()` returns a DuckDB connection with views over
+  every file (`cases`, `votes`, `legacy_cases`, `legacy_votes`, `all_cases`, `all_votes`,
+  `{case,justice}_{docket,legalprovision,vote}`). `query(con, sql)` returns a `DataFrame`;
+  `scdbfile(center, unit; legacy)` gives a file's path. Code that more than one analysis needs
+  goes here, with tests.
+- `scripts/`: one script per analysis, starting with `using SupremeCourt`. Scripts write to `output/`
+  (gitignored) and must regenerate everything they produce.
+- `test/`: `runtests.jl` runs Aqua, JET and unit tests. The data tests run only when `data/` is
+  present, so CI (which has no data) skips them.
+- `tools/format/`: the pinned JuliaFormatter (v2) environment. Style is in `.JuliaFormatter.toml`.
+- The root, `test/` and `tools/format/` form a Pkg **workspace** sharing a single committed
+  `Manifest.toml`. Julia 1.13 (`compat` and CI) is the version the manifest was resolved with:
+  change the two together.
+
+## Commands
+
+```sh
+julia --project=. scripts/<analysis>.jl                     # run an analysis
+julia --project=. -e 'using Pkg; Pkg.test()'                # tests
+julia --project=tools/format -e 'using JuliaFormatter; format(".")'   # format
+julia --project=. -e 'using Pkg; Pkg.add("<Name>")'           # add a dependency to the package
+julia --project=test -e 'using Pkg; Pkg.add("<Name>")'        # add a test-only dependency
+duckdb -c "select term, count(*) from 'data/SCDB_2026_01_caseCentered_Citation.parquet' group by 1"
+```
+
+A Claude Code Stop hook (`.claude/settings.json`) formats changed `.jl` files with the pinned
+formatter. CI (`.github/workflows/CI.yml`) runs the tests and a format check on every push
+and pull request. Dependabot updates actions and the manifest weekly.
+
+## Conventions
+
+- Push filtering, joins and aggregation down into DuckDB SQL; pull only the result into a
+  `DataFrame`:
+  ```julia
+  using SupremeCourt
+  con = connect()
+  df = query(con, "SELECT chief, count(*) AS n FROM cases WHERE decisionType IN (1, 6, 7) GROUP BY chief")
+  ```
+- Nullable columns come back as `Union{Missing, T}`: handle `missing` explicitly and report how.
+- Add dependencies with `Pkg.add` in the right workspace project, never in the global
+  environment, and give every new dependency a `[compat]` entry.
